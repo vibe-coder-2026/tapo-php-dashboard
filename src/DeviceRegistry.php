@@ -69,6 +69,15 @@ class DeviceRegistry
         return $this->socketDir() . '/' . $id . '.sock';
     }
 
+    /** Resolved host -> IP cache, populated once in load(). */
+    private static ?array $resolved = null;
+
+    /** Returns the IP cached for a host at startup. */
+    public function resolveHost(string $host): string
+    {
+        return self::$resolved[$host] ?? $host;
+    }
+
     private function load(): array
     {
         if (self::$cache !== null) {
@@ -100,6 +109,14 @@ class DeviceRegistry
         $minMax = [];
         foreach ($raw['min_max'] ?? [] as $name => $mm) {
             $minMax[(string) $name] = [(int) ($mm['min'] ?? 0), (int) ($mm['max'] ?? 0)];
+        }
+
+        // Resolve every hostname to its IP once at startup — devices are
+        // addressed by IP thereafter, so no further DNS lookups occur.
+        self::$resolved = [];
+        foreach ($devices as $meta) {
+            $host = $meta['host'];
+            self::$resolved[$host] = gethostbyname($host);
         }
 
         return self::$cache = [

@@ -88,10 +88,11 @@ class Worker
 
     private function buildDevice(): mixed
     {
+        $address = $this->registry->resolveHost($this->host);
         return match ($this->type) {
-            'kasa'  => new Kasa\HS110($this->host),
-            'bulb'  => new L530($this->host, $this->config->email(), $this->config->password()),
-            default => new P110($this->host, $this->config->email(), $this->config->password()),
+            'kasa'  => new Kasa\HS110($address),
+            'bulb'  => new L530($address, $this->config->email(), $this->config->password()),
+            default => new P110($address, $this->config->email(), $this->config->password()),
         };
     }
 

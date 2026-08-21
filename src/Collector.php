@@ -117,7 +117,7 @@ class Collector
             }
             $host = $meta['host'];
             try {
-                $device = new P110($host, $this->config->email(), $this->config->password());
+                $device = new P110($this->registry->resolveHost($host), $this->config->email(), $this->config->password());
                 $name   = $device->getDeviceName();
                 $result = $device->getEnergyData($start, $end, MeasureInterval::HOURS);
                 $refTs  = $result['start_timestamp'];
@@ -147,7 +147,7 @@ class Collector
             }
             $host = $meta['host'];
             try {
-                $device    = new HS110($host);
+                $device    = new HS110($this->registry->resolveHost($host));
                 $name      = $device->getDeviceName();
                 $realtime  = $device->getEnergyUsage();
                 $currentWh = (float) $realtime['total'] * 1000;  // kWh → Wh
@@ -184,7 +184,7 @@ class Collector
             }
             $host = $meta['host'];
             try {
-                $device  = new L530($host, $this->config->email(), $this->config->password());
+                $device  = new L530($this->registry->resolveHost($host), $this->config->email(), $this->config->password());
                 $name    = $device->getDeviceName();
                 $energy  = $device->getEnergyUsage();
                 $todayWh = $energy['today_energy'] ?? null;
