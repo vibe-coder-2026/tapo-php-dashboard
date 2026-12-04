@@ -2,7 +2,7 @@
     "name": "vibe-coder-2026/tapo-dashboard",
     "description": "PHP Dashboard for TP-Link Tapo and Kasa smart devices",
     "type": "project",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "license": "MIT",
     "require": {
         "vibe-coder-2026/tapo-php": ">=1.1"
