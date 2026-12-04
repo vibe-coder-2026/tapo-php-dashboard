@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "vibe-coder-2026/tapo-php",
-            "version": "1.1.0",
+            "version": "1.1.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/vibe-coder-2026/tapo-php.git",
-                "reference": "895d47c321b4f57c65cf1de4319660d5fcfff924"
+                "reference": "3ccdd756aa982848535c40b0a8b701de775e4014"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/vibe-coder-2026/tapo-php/zipball/895d47c321b4f57c65cf1de4319660d5fcfff924",
-                "reference": "895d47c321b4f57c65cf1de4319660d5fcfff924",
+                "url": "https://api.github.com/repos/vibe-coder-2026/tapo-php/zipball/3ccdd756aa982848535c40b0a8b701de775e4014",
+                "reference": "3ccdd756aa982848535c40b0a8b701de775e4014",
                 "shasum": ""
             },
             "require": {
@@ -39,9 +39,10 @@
             "description": "PHP library for TP-Link Tapo smart plugs/bulbs (P100, P105, P110, L530). Based on https://github.com/almottier/TapoP100/commit/04c452fd8af9d8505e4177ba3df157372ce3ee0c",
             "support": {
                 "issues": "https://github.com/vibe-coder-2026/tapo-php/issues",
-                "source": "https://github.com/vibe-coder-2026/tapo-php/tree/v1.1.0"
+                "source": "https://github.com/vibe-coder-2026/tapo-php/tree/v1.1.1"
             },
-            "time": "2026-06-03T11:46:47+00:00"
+            "time": "2026-12-04T15:51:39+00:00",
+            "published-time": "2026-12-04T17:20:47+00:00"
         }
     ],
     "packages-dev": [],
@@ -52,5 +53,5 @@
     "prefer-lowest": false,
     "platform": {},
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
