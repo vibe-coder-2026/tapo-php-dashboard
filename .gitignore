@@ -2,3 +2,4 @@
 /.env
 /devices.json
 /energy.db*
+/MEMORY.md

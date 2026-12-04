@@ -1,9 +1,19 @@
-FROM php:8.3-cli-alpine
+FROM debian:13-slim
+ENV TERM=xterm \
+    TZ=Europe/Sofia \
+    DEBIAN_FRONTEND=noninteractive
 
-RUN apk add --no-cache tini linux-headers \
-    && docker-php-ext-install pcntl sockets
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y \
+    curl \
+    php-cli \
+    php-curl \
+    php-mbstring \
+    php-sqlite3 \
+    unzip \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+COPY --from=docker.io/composer:2.2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
 
@@ -12,9 +22,7 @@ RUN composer install --no-dev --no-interaction --prefer-dist
 
 COPY src/ src/
 COPY *.php ./
-COPY devices.example.json ./
 
 EXPOSE 9100
 
-ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["php", "launcher.php", "--port=9100"]

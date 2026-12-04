@@ -1,17 +1,17 @@
 name: tapo-dashboard
 services:
-  tapo-dashboard:
-    container_name: tapo-dashboard
-    image: "ghcr.io/vibe-coder-2026/tapo-php-dashboard:${IMAGE_TAG:-latest}"
+  main:
+    image: "${CONTAINER_IMAGE:-ghcr.io/vibe-coder-2026/tapo-php-dashboard:latest}"
     build: .
     restart: unless-stopped
     ports:
-      - "9100:9100"
+      - "${CONTAINER_PORT:-9100}:9100"
     volumes:
       - ./.env:/app/.env:ro
       - ./devices.json:/app/devices.json:ro
-      - energy-data:/app/data
+      - type: bind
+        source: ./data
+        target: /app/data
+        bind:
+          create_host_path: false
     stop_grace_period: 15s
-
-volumes:
-  energy-data:
