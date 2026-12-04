@@ -13,6 +13,7 @@ namespace Tapo;
  *   GET /events        -> SSE stream (per-client filtered by auth groups)
  *   GET /action        -> forward command to a worker
  *   GET /group-action  -> fan-out command to all members of a device group
+ *   GET /debug         -> raw device payloads (admin only)
  *
  * Usage: (new Gateway($port, $registry, $auth, $workerClient))->run()
  */
@@ -146,11 +147,17 @@ class Gateway
         $urlPath = parse_url($target, PHP_URL_PATH) ?? '/';
         parse_str((string) (parse_url($target, PHP_URL_QUERY) ?? ''), $query);
 
+        if (str_starts_with($urlPath, '/toggle/')) {
+            $this->handleToggle($cid, rawurldecode(substr($urlPath, strlen('/toggle/'))), $userGroups);
+            return;
+        }
+
         match ($urlPath) {
             '/'             => $this->handleRoot($cid),
             '/events'       => $this->handleEvents($cid, $userGroups),
             '/action'       => $this->handleAction($cid, $query, $userGroups),
             '/group-action' => $this->handleGroupAction($cid, $query, $userGroups),
+            '/debug'          => $this->handleDebug($cid, $query, $userGroups),
             '/i3block'        => $this->handleI3block($cid, $query),
             '/i3block/stream' => $this->handleI3blockStream($cid, $query),
             default         => $this->respond($cid, 404, 'text/plain', 'Not found'),
@@ -186,10 +193,12 @@ class Gateway
             return;
         }
 
-        $meta     = $registry[$id];
-        $visible  = $this->auth->isVisible($meta['is_public'], $meta['groups'], $userGroups);
-        $control  = $this->auth->canControl($meta['groups'], $userGroups);
+        $meta = $registry[$id];
+        $visible = $this->auth->isVisible($meta['is_public'], $meta['groups'], $userGroups);
+        $control = $this->auth->canControl($meta['groups'], $userGroups);
+        $anonToggle = (bool) ($meta['anon_toggle'] ?? false);
         $mutating = in_array($action, ['on', 'off', 'toggle', 'preset', 'rename'], true);
+        $toggleFree = ($action === 'toggle' && $anonToggle);
 
         $extra = [];
         if ($action === 'preset') {
@@ -201,11 +210,11 @@ class Gateway
             $extra = ['name' => substr(trim((string) ($query['name'] ?? '')), 0, 64)];
         }
 
-        if (!$visible) {
+        if (!$visible && !$toggleFree) {
             $this->respond($cid, 404, 'application/json', json_encode(['error' => 'Unknown device']));
             return;
         }
-        if ($mutating && !$control) {
+        if ($mutating && !$control && !$toggleFree) {
             $this->respond($cid, 403, 'application/json', json_encode(['error' => 'Forbidden: no group access']));
             return;
         }
@@ -282,6 +291,74 @@ class Gateway
         }
         $this->respond($cid, 200, 'application/json', json_encode($group));
         $this->pushStates();
+    }
+
+    /**
+     * GET /toggle/<device-id>
+     * Toggles a device without requiring group access, but only if the device
+     * has `anon_toggle: true` in devices.json. Intended for paths whitelisted
+     * in oauth2-proxy (skip-auth) so e.g. an i3blocks block can flip a plug
+     * without a session — the app still enforces the flag.
+     */
+    private function handleToggle(int $cid, string $id, ?array $userGroups): void
+    {
+        $registry = $this->registry->devices();
+        if ($id === '' || !isset($registry[$id])) {
+            $this->respond($cid, 404, 'application/json', json_encode(['error' => 'Unknown device']));
+            return;
+        }
+
+        $meta = $registry[$id];
+        if (!($meta['anon_toggle'] ?? false)) {
+            $this->respond($cid, 403, 'application/json', json_encode(['error' => 'Forbidden: anonymous toggle not allowed']));
+            return;
+        }
+
+        $state = $this->workerClient->query($id, 'toggle');
+        $state = $this->annotate($state, $meta, $userGroups);
+        $this->respond($cid, 200, 'application/json', json_encode($state));
+        $this->pushStates();
+    }
+
+    /**
+     * GET /debug[?id=<device-id>]
+     * Admin-only. Returns the untrimmed device payloads straight from the
+     * workers (get_device_info + get_energy_usage: voltage, current_ma,
+     * power_mw, fw_version, ...). Without id, dumps every device.
+     */
+    private function handleDebug(int $cid, array $query, ?array $userGroups): void
+    {
+        if (!in_array('admin', $userGroups ?? [], true)) {
+            $this->respond($cid, 403, 'application/json', json_encode(['error' => 'Forbidden: admin only']));
+            return;
+        }
+
+        $registry = $this->registry->devices();
+        $id       = $query['id'] ?? '';
+
+        if ($id !== '') {
+            if (!isset($registry[$id])) {
+                $this->respond($cid, 404, 'application/json', json_encode(['error' => 'Unknown device']));
+                return;
+            }
+            $raw = $this->workerClient->query($id, 'raw');
+            if (!isset($raw['device_info'])) {
+                $raw = ['error' => 'worker offline or no raw data'];
+            }
+            $this->respond($cid, 200, 'application/json', json_encode([
+              'id'   => $id,
+              'host' => $registry[$id]['host'],
+              'raw'  => $raw,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            return;
+        }
+
+        $out = [];
+        foreach (array_keys($registry) as $did) {
+            $raw = $this->workerClient->query($did, 'raw');
+            $out[$did] = isset($raw['device_info']) ? $raw : ['error' => 'worker offline or no raw data'];
+        }
+        $this->respond($cid, 200, 'application/json', json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }
 
     /**

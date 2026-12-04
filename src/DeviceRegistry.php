@@ -99,10 +99,11 @@ class DeviceRegistry
         $devices = [];
         foreach ($raw['devices'] ?? [] as $id => $d) {
             $devices[(string) $id] = [
-                'type'      => (string) ($d['type'] ?? 'tapo'),
-                'host'      => (string) ($d['host'] ?? $id),
-                'groups'    => (array) ($d['groups'] ?? ['admin']),
+                'type' => (string) ($d['type'] ?? 'tapo'),
+                'host' => (string) ($d['host'] ?? $id),
+                'groups' => (array) ($d['groups'] ?? ['admin']),
                 'is_public' => (bool) ($d['is_public'] ?? true),
+                'anon_toggle' => (bool) ($d['anon_toggle'] ?? false),
             ];
         }
 

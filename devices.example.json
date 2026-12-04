@@ -35,7 +35,8 @@
         "admin",
         "kitchen"
       ],
-      "is_public": false
+      "is_public": false,
+      "anon_toggle": true
     }
   },
   "groups": {

@@ -150,6 +150,25 @@ class Worker
         $this->state['ts'] = time();
     }
 
+    /** Untrimmed device payloads (voltage, current, fw_version, ...). */
+    private function raw(): array
+    {
+        $out = ['device_info' => null, 'energy_usage' => null];
+        try {
+            $out['device_info'] = $this->device->getDeviceInfo();
+        } catch (\Throwable $e) {
+            $out['error'] = 'device_info: ' . $e->getMessage();
+        }
+        if ($this->type === 'tapo' || $this->type === 'kasa') {
+            try {
+                $out['energy_usage'] = $this->device->getEnergyUsage();
+            } catch (\Throwable $e) {
+                $out['error'] = ($out['error'] ?? '') . 'energy_usage: ' . $e->getMessage();
+            }
+        }
+        return $out;
+    }
+
     private function handleCommand(mixed $conn): void
     {
         stream_set_timeout($conn, self::CLIENT_TIMEOUT);
@@ -161,6 +180,10 @@ class Worker
 
             try {
                 switch ($action) {
+                    case 'raw':
+                        fwrite($conn, json_encode($this->raw()) . "\n");
+                        fclose($conn);
+                        return;
                     case 'on':
                         $this->device->turnOn();
                         $this->poll();
