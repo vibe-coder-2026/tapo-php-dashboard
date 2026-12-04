@@ -12,7 +12,7 @@ devices. Built in pure PHP — no Node, no framework, no WebSocket server.
 - Auth via `X-Forwarded-Groups` header (oauth2-proxy / Keycloak)
 - `/i3block/stream` endpoint for persistent i3blocks status blocks
 - Hourly energy logging to SQLite (Tapo native history, Kasa snapshot diff, bulb daily totals)
-- Docker-ready with `tini` for correct PID 1 signal handling
+- Docker/Podman-ready (`debian:13-slim`); the launcher handles PID 1 signals itself
 
 **Requirements:** PHP 8.2+, extensions: `openssl curl json sqlite3 sockets pcntl posix`
 
@@ -107,10 +107,11 @@ prevents hitting it no matter how many browsers are watching.
 {
   "devices": {
     "<id>": {
-      "type":      "tapo|kasa|bulb",
-      "host":      "<dns-or-ip>",
-      "groups":    ["admin"],
-      "is_public": true
+      "type": "tapo|kasa|bulb",
+      "host": "<dns-or-ip>",
+      "groups": ["admin"],
+      "is_public": true,
+      "anon_toggle": false
     }
   },
   "groups": {
@@ -128,6 +129,19 @@ prevents hitting it no matter how many browsers are watching.
 
 `min_max` — keyed by the device's live nickname (set on the device, shown in the dashboard).
 Used by `/i3block` and `/i3block/stream` for colour thresholds.
+
+`anon_toggle` — when `true`, anonymous requests (no `X-Forwarded-Groups` header) may toggle
+this device via `GET /action?action=toggle&id=<id>` or `GET /toggle/<id>`. Works even with
+`is_public: false`, so the device stays hidden from the dashboard while the link still flips it.
+Defaults to `false`. Only `toggle` is permitted anonymously — `on`, `off`, `preset`, `rename` and
+`status` still require visibility/group access.
+
+Because oauth2-proxy's `--skip-auth-route` matches the request **path only** (not query params),
+the dedicated `GET /toggle/<id>` route is the one to whitelist for anonymous toggling:
+
+```
+OAUTH2_PROXY_SKIP_AUTH_ROUTES="^/i3block(/|$),^/toggle(/|$)"
+```
 
 ---
 
@@ -173,8 +187,10 @@ Used by `/i3block` and `/i3block/stream` for colour thresholds.
 | `GET /events` | read: `is_public` or group match | SSE stream; per-client filtered; pushes every `SSE_TICK` (2 s) |
 | `GET /action?id&action[&name\|brightness\|color_temp]` | read: visible; mutate: group match | forwards to worker socket; triggers immediate `pushStates()` |
 | `GET /group-action?group&action[&brightness\|color_temp]` | mutate: all members controllable | fan-out to each member worker; group toggle resolves all-on→off else→on |
+| `GET /debug[?id]` | admin group only | raw `get_device_info` + `get_energy_usage` payloads straight from the worker(s) — voltage, current_ma, power_mw, fw_version, ...; dumps all devices if no `id` |
 | `GET /i3block?id` | none | one-shot i3blocks JSON (name from device, colour from `min_max`) |
 | `GET /i3block/stream?id` | none | persistent NDJSON stream; push on every SSE tick — use with `interval=persist` |
+| `GET /toggle/<id>` | device `anon_toggle` | toggles the device if `anon_toggle: true`, otherwise 403 — for oauth2-proxy skip-auth paths |
 
 ---
 
@@ -212,6 +228,7 @@ Keycloak). Workers are auth-agnostic.
 ```
 visible      = is_public  OR  (userGroups ∩ device.groups)
 controllable = (userGroups ∩ device.groups)   — requires header AND a match
+anon toggle  = device.anon_toggle             — anonymous may still `toggle` (toggle only)
 ```
 
 ---
@@ -317,18 +334,47 @@ php launcher.php --port 9100 >/tmp/tapo-launcher.log 2>&1 &
 kill $(ps -eo pid,args | awk '/launcher\.php/ && !/awk/ {print $1}')
 ```
 
-### Docker
+### Docker / Podman
+
+One image (`debian:13-slim` + distro PHP) runs on both rootful Docker and
+rootless Podman.
 
 ```sh
-docker compose up -d --build
-docker compose logs -f
-docker compose down
+docker compose up -d --build        # or: podman-compose up -d --build --force-recreate
+docker compose logs -f              # or: podman-compose logs -f
+docker compose down                 # or: podman-compose down
 ```
 
-`tini` is PID 1 — forwards SIGTERM to the launcher which gracefully shuts down all children.
-Mount `.env` and `devices.json` as read-only volumes; `energy.db` on a named volume.
+Podman quirk: podman-compose rebuilds the image fine but will *not* recreate
+a running container whose tag now points to a new image — Docker Compose v2
+does. So on Podman add `--force-recreate` to the build loop (it restarts even
+when nothing changed; harmless — shutdown is graceful). Alternatively enable
+the Podman API socket (`systemctl --user enable --now podman.socket`, then
+`export DOCKER_HOST=unix:///run/user/$(id -u)/podman/podman.sock`) and use
+`docker compose` against it for identical Docker semantics.
 
-Socket files live in `/tmp/tapo-dash/*.sock` and are cleaned up on shutdown.
+User model: the container simply runs as root. Under rootless Podman the
+container root *is* your host user, so the bind-mounted `./energy.db` stays
+owned by you; under rootful Docker it becomes root-owned on the host — chown
+it once if you want to read it as a normal user.
+
+PID 1: `launcher.php` runs directly as PID 1. It installs SIGTERM/SIGINT
+handlers and reaps its children itself, so no init wrapper is needed;
+`stop_grace_period: 15s` gives the whole process tree time to shut down
+cleanly.
+
+Storage: `.env` and `devices.json` are mounted read-only; the `./data`
+directory is bind-mounted to `/app/data` (`create_host_path: false` fails fast
+if it does not exist on the host). Keep `DB_PATH=./data/energy.db` in `.env` —
+the WAL sidecars (`energy.db-wal`, `-shm`) live in that directory too, so data
+survives crashes. To copy the db while the app runs, use
+`sqlite3 data/energy.db ".backup /path/copy.db"` (or stop the container first)
+— a plain `cp energy.db` can miss frames still in the WAL. Socket files live
+in `/tmp/tapo-dash/*.sock` and are cleaned up on shutdown.
+
+Podman restart note (rootless): `restart: unless-stopped` works on a running
+host; surviving a **reboot** needs `sudo loginctl enable-linger $USER` and
+`systemctl --user enable podman-restart.service`.
 
 ---
 
